@@ -4,6 +4,17 @@
 
 本驱动实现 Agras 版本的控制协议。不同固件的设备行为需要实机确认，普通零售版 MID-360 请使用与其协议匹配的驱动。
 
+## 项目来源
+
+本仓库基于 [QiuZheng / mid360-agras-ros](https://gitee.com/xiaobai0818/mid360-agras-ros) 的 ROS 2 驱动及共享 `common/` 协议代码整理和修改。上游维护者的 Gitee 账号为 `xiaobai0818`，原始 ROS 包维护者署名为 `xiaobai`。感谢原作者提供 Agras 版 MID360 的协议实现与驱动。
+
+本仓库在上游基础上的主要改动：
+
+- 将共享协议源码纳入 ROS 2 包内，修正 CMake 路径，支持独立克隆构建。
+- 修复 ROS 2 参数文件结构和 launch 参数覆盖逻辑，支持指定配置文件。
+- 强制依赖官方 `livox_ros_driver2` 消息，使用其 `CustomMsg` 发布自定义点云，便于接入 Point-LIO。
+- 补充中文安装、网络配置、参数及故障排查说明。
+
 ## 功能
 
 - 发布 `sensor_msgs/msg/PointCloud2` 点云，提供 RViz 配置。
@@ -344,3 +355,11 @@ g++ -std=c++17 -O2 -Wall -Wextra -pthread \
 ```
 
 通过时输出 `protocol selftest ok`。自测覆盖控制帧编码、CRC、点云和 IMU 包解析、双回波、视场、IPv4 字节序及点云打包；不验证实机网络、固件兼容性或 ROS 2 端到端运行。
+
+## 开源协议
+
+上游 ROS 2 包的 [package.xml](https://gitee.com/xiaobai0818/mid360-agras-ros/blob/master/ros2/mid360_agras_driver/package.xml) 声明许可证为 **MIT**；本仓库的 [package.xml](package.xml) 沿用该声明。
+
+核对上游 `master` 分支时，仓库根目录未提供独立的 `LICENSE` 文件，Gitee 页面也提示未指定仓库级许可证。因此，此处的 MIT 标注依据 ROS 2 包元数据，完整版权及授权文本、共享协议代码的许可范围以上游原作者的明确说明为准。
+
+使用、修改和分发时请保留原作者已有的署名、版权及许可声明。外部依赖（包括 `livox_ros_driver2`、Livox-SDK2 和 ROS 2 组件）遵循各自的许可证。
