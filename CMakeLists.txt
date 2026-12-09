@@ -13,13 +13,7 @@ find_package(ament_cmake REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
-find_package(rosidl_default_generators REQUIRED)
-
-rosidl_generate_interfaces(${PROJECT_NAME}
-  "msg/CustomPoint.msg"
-  "msg/CustomMsg.msg"
-  DEPENDENCIES std_msgs
-)
+find_package(livox_ros_driver2 REQUIRED)
 
 add_executable(${PROJECT_NAME}_node
   src/driver_node.cpp
@@ -35,14 +29,8 @@ ament_target_dependencies(${PROJECT_NAME}_node
   rclcpp
   sensor_msgs
   std_msgs
+  livox_ros_driver2
 )
-
-if(COMMAND rosidl_get_typesupport_target)
-  rosidl_get_typesupport_target(cpp_typesupport_target ${PROJECT_NAME} "rosidl_typesupport_cpp")
-  target_link_libraries(${PROJECT_NAME}_node "${cpp_typesupport_target}")
-else()
-  rosidl_target_interfaces(${PROJECT_NAME}_node ${PROJECT_NAME} "rosidl_typesupport_cpp")
-endif()
 
 target_compile_options(${PROJECT_NAME}_node PRIVATE -Wall -Wextra -Wno-unused-parameter)
 target_link_libraries(${PROJECT_NAME}_node pthread)
@@ -55,5 +43,4 @@ install(DIRECTORY launch config rviz
   DESTINATION share/${PROJECT_NAME}
 )
 
-ament_export_dependencies(rosidl_default_runtime)
 ament_package()

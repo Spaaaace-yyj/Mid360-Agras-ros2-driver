@@ -3,7 +3,7 @@
 #include <sensor_msgs/msg/point_cloud2.hpp>
 #include <sensor_msgs/msg/point_field.hpp>
 
-#include <mid360_agras_driver/msg/custom_msg.hpp>
+#include <livox_ros_driver2/msg/custom_msg.hpp>
 
 #include "mid360_agras/pack.hpp"
 
@@ -74,7 +74,7 @@ class Driver : public rclcpp::Node {
     const auto qos = rclcpp::QoS(rclcpp::KeepLast(16));
     const auto imu_qos = rclcpp::QoS(rclcpp::KeepLast(400));
     if (xfer_format_ == 1) {
-      custom_pub_ = create_publisher<mid360_agras_driver::msg::CustomMsg>(
+      custom_pub_ = create_publisher<livox_ros_driver2::msg::CustomMsg>(
           get_parameter("lidar_topic").as_string(), qos);
     } else {
       cloud_pub_ = create_publisher<sensor_msgs::msg::PointCloud2>(get_parameter("lidar_topic").as_string(), qos);
@@ -114,7 +114,7 @@ class Driver : public rclcpp::Node {
     if (xfer_format_ == 1) {
       std::vector<mid360_agras::CustomPointRaw> raw;
       const uint64_t base = mid360_agras::packCustomPoints(points, raw);
-      mid360_agras_driver::msg::CustomMsg msg;
+      livox_ros_driver2::msg::CustomMsg msg;
       msg.header.frame_id = frame_id_;
       msg.header.stamp = rclcpp::Time(static_cast<int64_t>(base));
       msg.timebase = base;
@@ -203,7 +203,7 @@ class Driver : public rclcpp::Node {
   }
 
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr cloud_pub_;
-  rclcpp::Publisher<mid360_agras_driver::msg::CustomMsg>::SharedPtr custom_pub_;
+  rclcpp::Publisher<livox_ros_driver2::msg::CustomMsg>::SharedPtr custom_pub_;
   rclcpp::Publisher<sensor_msgs::msg::Imu>::SharedPtr imu_pub_;
   rclcpp::TimerBase::SharedPtr cloud_timer_;
   rclcpp::TimerBase::SharedPtr imu_timer_;

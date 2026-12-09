@@ -14,7 +14,7 @@ mid360_agras_driver:
     fov_stop: 360
     
     # 0: sensor_msgs/PointCloud2，给 RViz
-    # 1: mid360_agras_driver/CustomMsg，字段和 livox_ros_driver2/CustomMsg 相同
+    # 1: 官方 livox_ros_driver2/msg/CustomMsg，供 Point-LIO 等程序订阅
     xfer_format: 0
     publish_freq: 10.0
     frame_id: "livox_frame"

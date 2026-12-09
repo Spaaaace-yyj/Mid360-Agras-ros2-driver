@@ -1,13 +1,13 @@
 # Mid360 Agras ROS 2 Driver
 
-用于 DJI 农业无人机拆机版 MID360（Mid360-Agras）的 ROS 2 驱动，直接通过 UDP 收发控制、点云和 IMU 数据，不依赖 Livox SDK2。
+用于 DJI 农业无人机拆机版 MID360（Mid360-Agras）的 ROS 2 驱动，使用社区实现的 Agras 协议，通过 UDP 收发控制指令、点云和 IMU 数据。自定义点云使用官方 `livox_ros_driver2/msg/CustomMsg`，可接入订阅该类型的 Point-LIO 等程序。
 
 本驱动实现 Agras 版本的控制协议。不同固件的设备行为需要实机确认，普通零售版 MID-360 请使用与其协议匹配的驱动。
 
 ## 功能
 
 - 发布 `sensor_msgs/msg/PointCloud2` 点云，提供 RViz 配置。
-- 可切换为 `mid360_agras_driver/msg/CustomMsg`，包含逐点时间偏移。
+- 可切换为官方 `livox_ros_driver2/msg/CustomMsg`，包含逐点时间偏移。
 - 发布 `sensor_msgs/msg/Imu`，提供 UDP 收包及丢包统计。
 - 支持自动启动采样、退出待机、水平视场设置、距离过滤，以及按需修改雷达的数据目的地址。
 
@@ -15,7 +15,9 @@
 
 推荐环境：Ubuntu 22.04、ROS 2 Humble、支持 C++17 的编译器。以下命令以已经安装 ROS 2 Humble 为前提。
 
-主要依赖为 `ament_cmake`、`rclcpp`、`sensor_msgs`、`std_msgs`、ROS 接口生成工具、`launch_ros` 和 `rviz2`，可通过 `rosdep` 安装。
+本包**强制依赖官方 [Livox-SDK/livox_ros_driver2](https://github.com/Livox-SDK/livox_ros_driver2) 的 ROS 2 消息及类型支持**，包括 `CustomMsg` 和其内嵌的 `CustomPoint`。即使选择 PointCloud2 输出，编译时也必须提供该依赖。缺少包时，`find_package(livox_ros_driver2 REQUIRED)` 会报错，不会回退到私有消息。
+
+其余主要依赖为 `ament_cmake`、`rclcpp`、`sensor_msgs`、`std_msgs`、`launch_ros` 和 `rviz2`，可通过 `rosdep` 安装。官方驱动包自身的构建还需要 Livox-SDK2。
 
 | 路径 | 内容 |
 | --- | --- |
@@ -25,37 +27,92 @@
 | `src/driver_node.cpp` | ROS 2 节点与话题发布 |
 | `config/MID360_agras.yaml` | 默认参数 |
 | `launch/` | PointCloud2、CustomMsg 启动入口 |
-| `msg/` | 自定义点云消息 |
 | `rviz/mid360.rviz` | 默认 RViz 配置 |
 
-协议源码已包含在仓库的 `common/` 目录中，无需在工作空间外另放源码。
+协议源码已包含在仓库的 `common/` 目录中，无需在工作空间外另放源码。本包不再生成自己的 `CustomMsg` / `CustomPoint`，消息定义统一来自官方依赖包。
 
 ## 编译安装
 
+### 1. 准备构建工具
+
 ```bash
 sudo apt update
-sudo apt install -y build-essential git python3-colcon-common-extensions python3-rosdep
+sudo apt install -y build-essential cmake git python3-colcon-common-extensions python3-rosdep
 
 source /opt/ros/humble/setup.bash
+rosdep update
+```
+
+如果这台电脑从未初始化过 `rosdep`，先执行一次 `sudo rosdep init`，再执行 `rosdep update`。
+
+### 2. 准备官方 livox_ros_driver2
+
+如果你已经为 Point-LIO 编译过官方驱动包，直接 `source` 那个工作空间的 `install/setup.bash`，并执行下方的接口检查即可，无需重复安装。后续示例使用 `~/Code/mid360/livox_ws`，已有工作空间时替换为实际路径。
+
+尚未安装时，先构建 [Livox-SDK2](https://github.com/Livox-SDK/Livox-SDK2#2-installation)：
+
+```bash
+mkdir -p ~/Code/mid360
+git clone https://github.com/Livox-SDK/Livox-SDK2.git ~/Code/mid360/Livox-SDK2
+cmake -S ~/Code/mid360/Livox-SDK2 -B ~/Code/mid360/Livox-SDK2/build
+cmake --build ~/Code/mid360/Livox-SDK2/build -j2
+sudo cmake --install ~/Code/mid360/Livox-SDK2/build
+sudo ldconfig
+```
+
+再按官方 Humble 构建方式安装消息包。官方 `build.sh` 会清理它所在工作空间的 `build/`、`install/`、`devel/`，以下将它放在独立的 `livox_ws` 中：
+
+```bash
+source /opt/ros/humble/setup.bash
+mkdir -p ~/Code/mid360/livox_ws/src
+git clone https://github.com/Livox-SDK/livox_ros_driver2.git \
+  ~/Code/mid360/livox_ws/src/livox_ros_driver2
+
+cd ~/Code/mid360/livox_ws/src/livox_ros_driver2
+cp package_ROS2.xml package.xml
+rosdep install --from-paths . --ignore-src -r -y --rosdistro humble
+./build.sh humble
+```
+
+构建完成或加载已有官方工作空间后，检查官方包及消息接口：
+
+```bash
+source ~/Code/mid360/livox_ws/install/setup.bash
+ros2 pkg prefix livox_ros_driver2
+ros2 interface show livox_ros_driver2/msg/CustomMsg
+ros2 interface show livox_ros_driver2/msg/CustomPoint
+```
+
+只需编译、加载官方包，不需要运行官方雷达节点；实际设备通信由本社区驱动完成。
+
+### 3. 编译社区驱动
+
+```bash
+source /opt/ros/humble/setup.bash
+source ~/Code/mid360/livox_ws/install/setup.bash
 mkdir -p ~/Code/mid360/mid360-agras_ws/src
 cd ~/Code/mid360/mid360-agras_ws/src
 git clone https://github.com/Spaaaace-yyj/Mid360-Agras-ros2-driver.git mid360_agras_driver
 
 cd ~/Code/mid360/mid360-agras_ws
-rosdep update
-rosdep install --from-paths src --ignore-src -r -y --rosdistro humble
+rosdep install --from-paths src --ignore-src -r -y --rosdistro humble \
+  --skip-keys livox_ros_driver2
 colcon build --packages-select mid360_agras_driver
 source install/setup.bash
 ```
 
-如果这台电脑从未初始化过 `rosdep`，先执行一次 `sudo rosdep init`，再执行 `rosdep update`。
+`--skip-keys livox_ros_driver2` 仅让 rosdep 跳过上一节已从源码安装的官方包，不会解除 CMake 对该包的强制依赖。
 
-更新现有克隆后，重新编译并加载环境：
+### 4. 更新现有安装
+
+从旧的私有消息版本更新时，先加载官方包，再清理本包的 CMake 缓存并重新编译：
 
 ```bash
+source /opt/ros/humble/setup.bash
+source ~/Code/mid360/livox_ws/install/setup.bash
 cd ~/Code/mid360/mid360-agras_ws
 git -C src/mid360_agras_driver pull --ff-only
-colcon build --packages-select mid360_agras_driver
+colcon build --packages-select mid360_agras_driver --cmake-clean-cache
 source install/setup.bash
 ```
 
@@ -96,6 +153,7 @@ ip route get 192.168.1.10
 
 ```bash
 source /opt/ros/humble/setup.bash
+source ~/Code/mid360/livox_ws/install/setup.bash
 source ~/Code/mid360/mid360-agras_ws/install/setup.bash
 ```
 
@@ -120,7 +178,7 @@ ros2 launch mid360_agras_driver rviz_MID360_launch.py \
 
 RViz 默认使用 `/livox/lidar` 和固定坐标系 `livox_frame`。更改 `lidar_topic` 或 `frame_id` 后，需要同步修改 RViz 的 Topic 和 Fixed Frame。驱动本身不发布 TF。
 
-### 自定义点云消息
+### 官方 CustomMsg 与 Point-LIO
 
 ```bash
 ros2 launch mid360_agras_driver msg_MID360_launch.py
@@ -128,7 +186,16 @@ ros2 launch mid360_agras_driver msg_MID360_launch.py
 
 此入口默认使用 `xfer_format=1`，不启动 RViz。自定义消息不能直接交给 RViz 的 PointCloud2 显示器。
 
-`CustomMsg` 的字段布局参考 Livox 自定义消息，但 ROS 类型名称是 `mid360_agras_driver/msg/CustomMsg`。订阅 `livox_ros_driver2/msg/CustomMsg` 的 SLAM 程序需要适配消息类型或增加转换节点，仅重映射话题名称不足以完成适配。
+此时 `/livox/lidar` 的实际发布类型为官方 `livox_ros_driver2/msg/CustomMsg`，内嵌点类型也是官方 `livox_ros_driver2/msg/CustomPoint`。Point-LIO 如果订阅该官方消息，无需修改消息命名空间或增加类型转换节点；在对应版本的配置中选择 Livox CustomMsg 输入分支，并将雷达、IMU 话题设为 `/livox/lidar`、`/livox/imu`。
+
+启动后检查发布端与 Point-LIO 订阅端是否使用相同消息类型：
+
+```bash
+ros2 topic type /livox/lidar
+ros2 topic info /livox/lidar -v
+```
+
+CustomMsg 模式应显示 `livox_ros_driver2/msg/CustomMsg`。仍需按具体 Point-LIO 版本检查逐点时间、IMU 单位和雷达到 IMU 外参，消息类型一致不代表这些配置已经完成。
 
 ## 配置与参数优先级
 
@@ -190,7 +257,7 @@ ros2 launch mid360_agras_driver rviz_MID360_launch.py \
 | 话题 | 消息类型 | 发布条件 |
 | --- | --- | --- |
 | `/livox/lidar` | `sensor_msgs/msg/PointCloud2` | `xfer_format=0` 且有有效点 |
-| `/livox/lidar` | `mid360_agras_driver/msg/CustomMsg` | `xfer_format=1` 且有有效点 |
+| `/livox/lidar` | `livox_ros_driver2/msg/CustomMsg` | `xfer_format=1` 且有有效点 |
 | `/livox/imu` | `sensor_msgs/msg/Imu` | 收到 IMU 数据包 |
 
 两个点云格式共用同一默认话题，每次启动只选择一种。点云和 IMU 发布器默认均为 Reliable、Volatile，队列深度分别为 16、400。
@@ -220,6 +287,14 @@ ros2 param get /mid360_agras_driver host_ip
 默认每 5 秒输出一次点云包速率、有效点速率、过滤情况、点云丢包数及 IMU 包速率。节点或话题存在不代表雷达已正确发包，应结合频率、收包统计和抓包判断。
 
 ## 常见问题
+
+### `Could not find ... livox_ros_driver2Config.cmake`
+
+先确认官方 `livox_ros_driver2` 已按 ROS 2 / Humble 构建，并在编译本包的终端加载其 `install/setup.bash`。`ros2 pkg prefix livox_ros_driver2` 和两个 `ros2 interface show` 命令应均成功。仅克隆官方源码而没有编译、加载环境，无法提供本包需要的消息头文件和类型支持库。
+
+### Point-LIO 仍订阅不到 CustomMsg
+
+确认只运行一个社区雷达节点，并使用 `msg_MID360_launch.py` 或显式指定 `xfer_format:=1`。用 `ros2 topic info /livox/lidar -v` 核对双方类型均为 `livox_ros_driver2/msg/CustomMsg`，同时检查 QoS 和话题名称。旧的 `mid360_agras_driver/msg/CustomMsg` 订阅端需要改用官方类型。
 
 ### `Cannot have a value before ros__parameters`
 
