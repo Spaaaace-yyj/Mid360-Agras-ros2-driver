@@ -5,60 +5,89 @@ from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
+
+
+PARAMETER_TYPES = {
+    "lidar_ip": str,
+    "host_ip": str,
+    "cmd_port": int,
+    "point_port": int,
+    "imu_port": int,
+    "discover_port": int,
+    "discover_sec": float,
+    "fov_start": int,
+    "fov_stop": int,
+    "xfer_format": int,
+    "publish_freq": float,
+    "frame_id": str,
+    "lidar_topic": str,
+    "imu_topic": str,
+    "auto_sampling": bool,
+    "configure_dest": bool,
+    "publish_fill": bool,
+    "standby_on_exit": bool,
+    "max_range": float,
+    "line_num": int,
+}
+
+
+def parse_bool(value):
+    value = value.lower()
+    if value not in ("true", "false"):
+        raise ValueError("Expected 'true' or 'false', got {!r}".format(value))
+    return value == "true"
 
 
 def build(default_xfer, default_rviz):
+    share = get_package_share_directory("mid360_agras_driver")
     arguments = [
-        ("lidar_ip", "192.168.1.10"),
-        ("host_ip", "192.168.1.20"),
-        ("fov_start", "0"),
-        ("fov_stop", "360"),
-        ("xfer_format", default_xfer),
-        ("publish_freq", "10.0"),
-        ("frame_id", "livox_frame"),
-        ("rviz", default_rviz),
-        ("auto_sampling", "true"),
-        ("configure_dest", "false"),
-        ("publish_fill", "false"),
-        ("standby_on_exit", "true"),
-        ("max_range", "80.0"),
-        ("line_num", "4"),
+        DeclareLaunchArgument(
+            "params_file",
+            default_value=os.path.join(share, "config", "MID360_agras.yaml"),
+            description="Path to a ROS 2 parameter YAML file",
+        ),
+        DeclareLaunchArgument(
+            "rviz", default_value=default_rviz, description="Start RViz (true/false)"
+        ),
     ]
+    for name in PARAMETER_TYPES:
+        # Each entry point selects its output format. Other arguments inherit YAML.
+        default = default_xfer if name == "xfer_format" else ""
+        arguments.append(
+            DeclareLaunchArgument(
+                name,
+                default_value=default,
+                description="Override {}; leave empty to use the YAML value".format(name),
+            )
+        )
 
     def setup(context, *args, **kwargs):
-        share = get_package_share_directory("mid360_agras_driver")
-
         def text(name):
             return LaunchConfiguration(name).perform(context)
 
-        def flag(name):
-            return text(name).lower() == "true"
+        overrides = {}
+        for name, value_type in PARAMETER_TYPES.items():
+            value = text(name)
+            if value == "":
+                continue
+            try:
+                converted = parse_bool(value) if value_type is bool else value_type(value)
+            except ValueError as error:
+                raise ValueError("Invalid launch argument {}: {}".format(name, error)) from error
+            # Preserve strings such as frame_id:=off instead of inferring YAML booleans.
+            overrides[name] = ParameterValue(converted, value_type=value_type)
 
-        params = {
-            "lidar_ip": text("lidar_ip"),
-            "host_ip": text("host_ip"),
-            "fov_start": int(text("fov_start")),
-            "fov_stop": int(text("fov_stop")),
-            "xfer_format": int(text("xfer_format")),
-            "publish_freq": float(text("publish_freq")),
-            "frame_id": text("frame_id"),
-            "auto_sampling": flag("auto_sampling"),
-            "configure_dest": flag("configure_dest"),
-            "publish_fill": flag("publish_fill"),
-            "standby_on_exit": flag("standby_on_exit"),
-            "max_range": float(text("max_range")),
-            "line_num": int(text("line_num")),
-        }
         actions = [
             Node(
                 package="mid360_agras_driver",
                 executable="mid360_agras_driver_node",
                 name="mid360_agras_driver",
                 output="screen",
-                parameters=[os.path.join(share, "config", "MID360_agras.yaml"), params],
+                parameters=[text("params_file"), overrides],
             )
         ]
-        if flag("rviz"):
+        if parse_bool(text("rviz")):
             actions.append(
                 Node(
                     package="rviz2",
@@ -70,7 +99,4 @@ def build(default_xfer, default_rviz):
             )
         return actions
 
-    return LaunchDescription(
-        [DeclareLaunchArgument(name, default_value=value) for name, value in arguments]
-        + [OpaqueFunction(function=setup)]
-    )
+    return LaunchDescription(arguments + [OpaqueFunction(function=setup)])
